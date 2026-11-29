@@ -273,18 +273,16 @@ pub(crate) fn build_adapter(module: &SdkgenModule, adapter_pkg: &str) -> String 
     }
     out.push('\n');
     out.push_str("from \"cli-c\" import { run, argv }\n");
-    let ports: Vec<String> = module
-        .functions
-        .iter()
-        .map(|f| f.port_name.clone())
-        .collect();
-    if !ports.is_empty() {
-        // Adapters nest under `<adapter_pkg>/` inside the port dir, so
-        // the port import is `../{module}` (PL-004 T-075 layout).
+    // `Result` is named in every adapter's inline signature annotation
+    // (`(args) ~> Result<Output, Spawn>`); `Output`/`Spawn` come from
+    // the `cli` contract package — the same backend-declared imports
+    // the port renders.
+    out.push_str("from \"result\" import { Result }\n");
+    for imp in &module.imports {
         out.push_str(&format!(
-            "from \"../{}\" import {{ {} }}\n",
-            module.module,
-            ports.join(", ")
+            "from \"{}\" import {{ {} }}\n",
+            imp.package,
+            imp.names.join(", ")
         ));
     }
     out.push('\n');
@@ -359,9 +357,30 @@ pub(crate) fn build_adapter(module: &SdkgenModule, adapter_pkg: &str) -> String 
                  --- free: `parse(r.value.stdout)`.\n",
             );
         }
+        // The ascription inlines the port signature rather than naming
+        // `f.port_name` — the checker cannot unify a `~>` lambda
+        // against an imported signature alias. `()` has no type-expr
+        // spelling in annotation position: the nullary domain renders
+        // `Unit` (same convention as `hnl-file`).
+        let sig_args = f
+            .port_args
+            .iter()
+            .map(|a| a.port.clone())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let domain = if sig_args.is_empty() {
+            "Unit".to_string()
+        } else {
+            format!("({sig_args})")
+        };
+        let ret_port = if f.return_port == "()" {
+            "Unit".to_string()
+        } else {
+            f.return_port.clone()
+        };
         out.push_str(&format!(
-            "export {}: {} := ({}) ~> do {{\n",
-            f.name, f.port_name, arg_names
+            "export {}: {} ~> Result<{}, Spawn> := ({}) ~> do {{\n",
+            f.name, domain, ret_port, arg_names
         ));
         out.push_str(&format!(
             "  run(argv(\"{prog}\", [{}], {positionals}, {flags_binding}, {opts_arg}, {rest_arg}))\n",

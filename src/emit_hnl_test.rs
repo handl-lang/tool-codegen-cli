@@ -82,8 +82,15 @@ fn adapter_binds_flags_and_calls_run() {
     let adapter = build_adapter(&gh_module(), "gh-cli-host");
     assert!(adapter.contains("--- Generated adapter for gh-cli-host/gh\n"));
     assert!(adapter.contains("from \"cli-c\" import { run, argv }\n"));
+    // Signature names are no longer imported — the adapter inlines the
+    // port signature in its ascription; `Result`/`Output`/`Spawn` come
+    // from `result`/`cli` (the backend-declared imports).
     assert!(
-        adapter.contains("from \"../gh\" import { GhPrCreate, GhPrList }\n"),
+        adapter.contains("from \"result\" import { Result }\n"),
+        "{adapter}"
+    );
+    assert!(
+        adapter.contains("from \"cli\" import { Output, Spawn }\n"),
         "{adapter}"
     );
     // No docs authored → `doc: ""` on every entry (the lib-cli
@@ -97,13 +104,13 @@ fn adapter_binds_flags_and_calls_run() {
     assert!(adapter.contains("gh_pr_list_flags := []\n"), "{adapter}");
     assert!(
         adapter.contains(
-            "export gh_pr_create: GhPrCreate := (branch, opts, extras) ~> do {\n  run(argv(\"gh\", [\"pr\", \"create\"], [branch], gh_pr_create_flags, opts, extras))\n}\n"
+            "export gh_pr_create: (String, Obj, [String]) ~> Result<Output, Spawn> := (branch, opts, extras) ~> do {\n  run(argv(\"gh\", [\"pr\", \"create\"], [branch], gh_pr_create_flags, opts, extras))\n}\n"
         ),
         "{adapter}"
     );
     assert!(
         adapter.contains(
-            "export gh_pr_list: GhPrList := () ~> do {\n  run(argv(\"gh\", [\"pr\", \"list\"], [], gh_pr_list_flags, null, []))\n}\n"
+            "export gh_pr_list: Unit ~> Result<Output, Spawn> := () ~> do {\n  run(argv(\"gh\", [\"pr\", \"list\"], [], gh_pr_list_flags, null, []))\n}\n"
         ),
         "{adapter}"
     );
